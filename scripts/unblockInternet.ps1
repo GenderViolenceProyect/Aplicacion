@@ -10,6 +10,7 @@
 $ErrorActionPreference = "Stop"
 $LogFile = Join-Path $PSScriptRoot "firewall_actions.log"
 $RuleName = "EPN_ContentFilter_BlockAll"
+$AdaptersFile = Join-Path $PSScriptRoot "disabled_adapters.txt"
 
 function Write-Log {
     param([string]$Message)
@@ -30,27 +31,23 @@ try {
     Write-Log "========================================="
     Write-Log "Iniciando desbloqueo de internet..."
     
-    # Verificar si la regla existe
-    $existingRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
-    
-    if ($existingRule) {
-        Write-Log "Removiendo regla de firewall..."
-        Remove-NetFirewallRule -DisplayName $RuleName
-        Write-Log "Regla de firewall removida exitosamente"
+    # Rehabilitar adaptadores previamente deshabilitados
+    if (Test-Path $AdaptersFile) {
+        $adapters = Get-Content $AdaptersFile | Where-Object { $_ -and (Get-NetAdapter -Name $_ -ErrorAction SilentlyContinue) }
+        if ($adapters) {
+            Write-Log "Habilitando adaptadores: $($adapters -join ', ')"
+            $adapters | ForEach-Object { Enable-NetAdapter -Name $_ -Confirm:$false -PassThru | Out-Null }
+        } else {
+            Write-Log "No se encontraron adaptadores para habilitar en el registro"
+        }
+        Remove-Item $AdaptersFile -ErrorAction SilentlyContinue
     } else {
-        Write-Log "AVISO: No se encontró ninguna regla de bloqueo activa"
+        Write-Log "No hay registro de adaptadores deshabilitados"
     }
-    
-    # Verificar que la regla fue removida
-    $verifyRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
-    if (-not $verifyRule) {
-        Write-Log "ÉXITO: Internet desbloqueado correctamente"
-        Write-Log "========================================="
-        exit 0
-    } else {
-        Write-Log "ERROR: La regla todavía existe después de intentar removerla"
-        exit 1
-    }
+
+    Write-Log "ÉXITO: Internet desbloqueado (adaptadores habilitados)"
+    Write-Log "========================================="
+    exit 0
     
 } catch {
     Write-Log "ERROR: $($_.Exception.Message)"

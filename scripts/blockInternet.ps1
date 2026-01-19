@@ -10,6 +10,7 @@
 $ErrorActionPreference = "Stop"
 $LogFile = Join-Path $PSScriptRoot "firewall_actions.log"
 $RuleName = "EPN_ContentFilter_BlockAll"
+$AdaptersFile = Join-Path $PSScriptRoot "disabled_adapters.txt"
 
 function Write-Log {
     param([string]$Message)
@@ -30,37 +31,20 @@ try {
     Write-Log "========================================="
     Write-Log "Iniciando bloqueo de internet..."
     
-    # Verificar si la regla ya existe
-    $existingRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
-    
-    if ($existingRule) {
-        Write-Log "Regla de firewall ya existe. Habilitándola..."
-        Enable-NetFirewallRule -DisplayName $RuleName
+    # Deshabilitar adaptadores de red activos (excepto loopback/virtuales) y registrar para poder restaurar
+    $adapters = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and -not $_.Virtual -and $_.HardwareInterface -and $_.ifAlias -notmatch 'Loopback' }
+    if (-not $adapters) {
+        Write-Log "AVISO: No se encontraron adaptadores activos para deshabilitar"
     } else {
-        Write-Log "Creando nueva regla de firewall..."
-        
-        # Bloquear todo el tráfico saliente (outbound) excepto local
-        New-NetFirewallRule -DisplayName $RuleName `
-            -Direction Outbound `
-            -Action Block `
-            -RemoteAddress Internet `
-            -Enabled True `
-            -Profile Any `
-            -Description "Bloqueo temporal de internet por detección de contenido violento - Proyecto EPN"
-        
-        Write-Log "Regla de firewall creada exitosamente"
+        $adapterNames = ($adapters | Select-Object -ExpandProperty Name)
+        Write-Log "Deshabilitando adaptadores activos: $($adapterNames -join ', ')"
+        $adapters | ForEach-Object { Disable-NetAdapter -Name $_.Name -Confirm:$false -PassThru | Out-Null }
+        $adapters | Select-Object -ExpandProperty Name | Set-Content -Path $AdaptersFile
     }
-    
-    # Verificar que la regla está activa
-    $verifyRule = Get-NetFirewallRule -DisplayName $RuleName -ErrorAction SilentlyContinue
-    if ($verifyRule -and $verifyRule.Enabled -eq $true) {
-        Write-Log "ÉXITO: Internet bloqueado correctamente"
-        Write-Log "========================================="
-        exit 0
-    } else {
-        Write-Log "ERROR: No se pudo verificar la regla de firewall"
-        exit 1
-    }
+
+    Write-Log "ÉXITO: Internet bloqueado (adaptadores deshabilitados)"
+    Write-Log "========================================="
+    exit 0
     
 } catch {
     Write-Log "ERROR: $($_.Exception.Message)"
