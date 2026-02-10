@@ -209,28 +209,30 @@ def block_internet():
     device_id = None
     reason = None
     try:
-        # Obtener datos opcionales del request
+        # Obtener datos del request
         data = request.json or {}
         device_id = data.get("deviceId")
         reason = data.get("reason", "Contenido violento detectado")
+        target_url = data.get("url", "https://aulasvirtuales.epn.edu.ec")
         
         # Ruta al script de PowerShell
         script_path = os.path.join(os.path.dirname(__file__), "scripts", "blockInternet.ps1")
         
         # Ejecutar el script de PowerShell con permisos de administrador
+        # -NoExit mantiene la ventana abierta para ver los resultados
         result = subprocess.run([
             "powershell",
             "-ExecutionPolicy", "Bypass",
             "-NoProfile",
             "-Command",
-            f"Start-Process powershell -ArgumentList '-ExecutionPolicy Bypass -NoProfile -File \"{script_path}\"' -Verb RunAs -Wait"
-        ], capture_output=True, text=True, timeout=30)
+            f"Start-Process powershell -ArgumentList '-NoExit -ExecutionPolicy Bypass -NoProfile -File \"{script_path}\" -url \"{target_url}\"' -Verb RunAs"
+        ], capture_output=True, text=True, timeout=5)
         
         # Registrar acción en base de datos
         log_firewall_action("BLOCK", device_id, reason, True, None)
         
-        print(f"Internet bloqueado exitosamente. Razón: {reason}")
-        return jsonify({"status": "Internet blocked", "reason": reason}), 200
+        print(f"Internet bloqueado exitosamente. Razón: {reason}, URL: {target_url}")
+        return jsonify({"status": "Internet blocked", "reason": reason, "url": target_url}), 200
     except subprocess.TimeoutExpired:
         error_msg = "Timeout al ejecutar el script de bloqueo"
         log_firewall_action("BLOCK", device_id, reason, False, error_msg)
@@ -247,28 +249,30 @@ def unblock_internet():
     device_id = None
     reason = None
     try:
-        # Obtener datos opcionales del request
+        # Obtener datos del request
         data = request.json or {}
         device_id = data.get("deviceId")
         reason = data.get("reason", "Desbloqueo manual")
+        target_url = data.get("url", "https://aulasvirtuales.epn.edu.ec")
         
         # Ruta al script de PowerShell
         script_path = os.path.join(os.path.dirname(__file__), "scripts", "unblockInternet.ps1")
         
         # Ejecutar el script de PowerShell con permisos de administrador
+        # -NoExit mantiene la ventana abierta para ver los resultados
         result = subprocess.run([
             "powershell",
             "-ExecutionPolicy", "Bypass",
             "-NoProfile",
             "-Command",
-            f"Start-Process powershell -ArgumentList '-ExecutionPolicy Bypass -NoProfile -File \"{script_path}\"' -Verb RunAs -Wait"
-        ], capture_output=True, text=True, timeout=30)
+            f"Start-Process powershell -ArgumentList '-NoExit -ExecutionPolicy Bypass -NoProfile -File \"{script_path}\" -url \"{target_url}\"' -Verb RunAs"
+        ], capture_output=True, text=True, timeout=5)
         
         # Registrar acción en base de datos
         log_firewall_action("UNBLOCK", device_id, reason, True, None)
         
-        print(f"Internet desbloqueado exitosamente. Razón: {reason}")
-        return jsonify({"status": "Internet restored", "reason": reason}), 200
+        print(f"Internet desbloqueado exitosamente. Razón: {reason}, URL: {target_url}")
+        return jsonify({"status": "Internet restored", "reason": reason, "url": target_url}), 200
     except subprocess.TimeoutExpired:
         error_msg = "Timeout al ejecutar el script de desbloqueo"
         log_firewall_action("UNBLOCK", device_id, reason, False, error_msg)

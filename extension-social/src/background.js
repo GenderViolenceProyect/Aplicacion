@@ -107,11 +107,11 @@ async function classifyText(text, platform) {
 }
 
 // Función para desbloquear el acceso a internet.
-async function unblockInternet(deviceId, reason = "Desbloqueo manual") {
+async function unblockInternet(deviceId, reason = "Desbloqueo manual", targetUrl = "https://aulasvirtuales.epn.edu.ec") {
     const response = await fetch('http://localhost:5000/unblock-internet', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId, reason })
+        body: JSON.stringify({ deviceId, reason, url: targetUrl })
     });
 
     if (!response.ok) {
@@ -167,7 +167,7 @@ const getPlatform = (url) => {
 let sexismCount = 0;
 
 // Función para bloquear el acceso a internet.
-function blockInternet(reason = "Contenido violento detectado", countdownSeconds = 6) {
+function blockInternet(reason = "Contenido violento detectado", countdownSeconds = 5, targetUrl = null) {
     chrome.storage.local.get(["deviceId"], (result) => {
         const deviceId = result.deviceId || "Unknown";
 
@@ -175,6 +175,13 @@ function blockInternet(reason = "Contenido violento detectado", countdownSeconds
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
             const activeTab = tabs?.[0];
             if (!activeTab?.id) return;
+            
+            // Guardar el ID de la pestaña para cerrarla después
+            const tabIdToClose = activeTab.id;
+            
+            // Si no se proporcionó URL, usar la de la pestaña activa
+            const urlToBlock = targetUrl || activeTab.url || "https://aulasvirtuales.epn.edu.ec";
+            
             chrome.tabs.sendMessage(
                 activeTab.id,
                 {
@@ -188,32 +195,43 @@ function blockInternet(reason = "Contenido violento detectado", countdownSeconds
                     }
                 }
             );
-        });
 
-        // Espera a que termine el conteo antes de bloquear.
-        setTimeout(() => {
+            // Invocar el bloqueo inmediatamente (el servidor ejecutará el script con su propio contador)
             fetch('http://localhost:5000/block-internet', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ deviceId, reason })
+                body: JSON.stringify({ deviceId, reason, url: urlToBlock })
             })
             .then(response => response.json())
             .then(data => {
                 console.log("Internet blocking:", data.status);
+                console.log("Blocked URL:", urlToBlock);
                 chrome.storage.local.set({ internetBlocked: true });
+            })
+            .catch(error => {
+                console.error("Error blocking internet:", error);
+            });
+
+            // Espera a que termine el conteo antes de cerrar la pestaña
+            setTimeout(() => {
+                // Cerrar la pestaña usando el ID guardado
+                chrome.tabs.remove(tabIdToClose, () => {
+                    if (chrome.runtime.lastError) {
+                        console.error("Error al cerrar pestaña:", chrome.runtime.lastError.message);
+                    } else {
+                        console.log("Pestaña cerrada exitosamente:", tabIdToClose);
+                    }
+                });
 
                 // Notificar al usuario
                 chrome.notifications.create({
                     type: 'basic',
                     iconUrl: '../icons/icon2_Violence.png',
-                    title: 'Internet Bloqueado',
-                    message: `Acceso a internet bloqueado. Razón: ${reason}`
+                    title: 'Acceso Bloqueado',
+                    message: `Sitio bloqueado y pestaña cerrada. Razón: ${reason}`
                 });
-            })
-            .catch(error => {
-                console.error("Error blocking internet:", error);
-            });
-        }, Math.max(0, countdownSeconds) * 1000);
+            }, countdownSeconds * 1000);
+        });
     });
 }
 
@@ -246,7 +264,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         chrome.storage.local.get(["deviceId"], (result) => {
             const deviceId = result.deviceId || "Unknown";
-            unblockInternet(deviceId, "Desbloqueo autorizado desde extensión")
+            const targetUrl = message.url || "https://aulasvirtuales.epn.edu.ec";
+            
+            unblockInternet(deviceId, "Desbloqueo autorizado desde extensión", targetUrl)
                 .then(() => {
                     chrome.storage.local.set({ internetBlocked: false });
                     sendResponse({ success: true });
